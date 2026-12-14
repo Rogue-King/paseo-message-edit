@@ -1,0 +1,495 @@
+import { Platform } from "react-native";
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+import {
+  busyHint,
+  changed,
+  getAgentEditState,
+  type EditState,
+  type Message,
+  type Preferences,
+} from "../shared/contracts";
+import { explain, type Actions, type Notice } from "./actions";
+
+// Deliberately keep the Web surface local. Native builds have no DOM library.
+interface Key {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  isComposing: boolean;
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+interface ElementNode {
+  parentElement: ElementNode | null;
+  previousElementSibling: ElementNode | null;
+  isConnected: boolean;
+  textContent: string | null;
+  className: string;
+  innerHTML: string;
+  title: string;
+  disabled: boolean;
+  type: string;
+  value: string;
+  rows: number;
+  scrollHeight: number;
+  style: {
+    height: string;
+    color: string;
+    fontSize: string;
+    fontFamily: string;
+    backgroundColor: string;
+  };
+  setAttribute(k: string, v: string): void;
+  getAttribute(k: string): string | null;
+  removeAttribute(k: string): void;
+  querySelector(s: string): ElementNode | null;
+  closest(s: string): ElementNode | null;
+  append(...children: ElementNode[]): void;
+  remove(): void;
+  focus(): void;
+  setSelectionRange(a: number, b: number): void;
+  addEventListener(event: string, handler: (e: Key) => void): void;
+}
+declare const document: {
+  head: ElementNode;
+  body: ElementNode;
+  createElement(tag: string): ElementNode;
+  querySelectorAll(s: string): ArrayLike<ElementNode>;
+};
+declare const window: {
+  getComputedStyle(e: ElementNode): ElementNode["style"];
+  MutationObserver: new (fn: () => void) => {
+    observe(e: ElementNode, opts: object): void;
+    disconnect(): void;
+  };
+};
+const selector = '[data-testid="user-message-trailing-row"]';
+const css = `
+.me-action,.me-edit button,.me-note button,.me-edit select{appearance:auto;cursor:pointer;font:inherit;font-size:13px;color:inherit;border:0;border-radius:8px;padding:6px 10px;background:transparent}
+.me-action{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:4px;flex-shrink:0}
+.me-action:hover,.me-edit button:hover,.me-note button:hover,.me-edit select{background-color:color-mix(in srgb,currentColor 10%,transparent)}
+.me-action:disabled,.me-edit button:disabled{cursor:not-allowed;opacity:.5}
+[data-me-content]{width:min(100%,720px)!important;min-width:0}
+[data-me-bubble]{width:100%!important;max-width:100%;box-sizing:border-box}
+[data-me-bubble]>:not(.me-edit){display:none!important}
+[data-me-content]>[data-testid="user-message-trailing-row"]{visibility:hidden}
+.me-edit{width:100%;min-width:0;display:flex;flex-direction:column;gap:10px}
+.me-edit textarea,.me-note textarea{display:block;resize:none;box-sizing:border-box;width:100%;min-height:3em;max-height:45vh;overflow-y:auto;line-height:1.45;font:inherit;color:inherit;outline:none;background:transparent;border:0;padding:2px;white-space:pre-wrap;overflow-wrap:anywhere}
+.me-bar{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px}
+.me-bar select{max-width:100%;color-scheme:light dark;margin-right:auto}
+.me-bar option{background:Canvas;color:CanvasText}
+.me-bar .me-primary{font-weight:600;border-radius:16px;padding:7px 14px}
+.me-help{font-size:12px;line-height:1.5;opacity:.8;overflow-wrap:anywhere}
+.me-help:empty{display:none}
+.me-note{position:fixed;z-index:2147483646;bottom:20px;left:50%;transform:translateX(-50%);border:1px solid GrayText;box-shadow:0 4px 22px #0002;border-radius:12px;background:Canvas;color:CanvasText;max-width:90vw;width:max-content;box-sizing:border-box;padding:12px;font:14px/1.5 system-ui;overflow-wrap:anywhere;white-space:pre-wrap;color-scheme:light dark}
+`;
+function el(tag: string, cls = "", text?: string) {
+  const node = document.createElement(tag);
+  node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function button(text: string, cls = "") {
+  const node = el("button", cls, text);
+  node.type = "button";
+  return node;
+}
+function icon(undo: boolean) {
+  const path = undo
+    ? '<path d="M9 14 4 9l5-5M4 9h10a6 6 0 1 1 0 12h-2"/>'
+    : '<path d="M16 4l4 4M3 21l5-1L21 7a2.83 2.83 0 0 0-4-4L4 16z"/>';
+  return (
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">' +
+    path +
+    "</svg>"
+  );
+}
+type Identity = {
+  agentId: string;
+  serverId: string;
+  itemId: string;
+  messageId?: string;
+};
+// 0.21.1 UserMessage gets both the provider id and the locally reconciled item id.
+// Never infer a destructive target from text or from the mounted row index.
+function identity(row: ElementNode): Identity | undefined {
+  const root = row.closest('[data-testid="user-message"]');
+  if (!root || root.getAttribute("aria-busy") === "true") return;
+  // The virtual list writes the stream item id (often clientMessageId)
+  // to data-message-id. The provider's rewind id can be different.
+  const anchor = root
+    .closest("[data-message-id]")
+    ?.getAttribute("data-message-id");
+  const key = Object.keys(root).find((k) => k.startsWith("__reactFiber$"));
+  type Fiber = {
+    return?: Fiber;
+    memoizedProps?: Partial<Identity> & { message?: string };
+  };
+  let fiber = key ? (Reflect.get(root, key) as Fiber | undefined) : undefined;
+  let fallback: Identity | undefined;
+  for (let n = 0; fiber && n < 120; n++, fiber = fiber.return) {
+    const p = fiber.memoizedProps;
+    if (!p?.agentId || !p.serverId) continue;
+    if (anchor && !fallback)
+      fallback = { agentId: p.agentId, serverId: p.serverId, itemId: anchor };
+    if (
+      p.itemId &&
+      typeof p.message === "string" &&
+      (!anchor || p.itemId === anchor)
+    )
+      return {
+        agentId: p.agentId,
+        serverId: p.serverId,
+        itemId: p.itemId,
+        messageId: p.messageId,
+      };
+  }
+  return fallback;
+}
+
+type Binding = {
+  id: Identity;
+  node: ElementNode;
+  state?: EditState;
+  message?: Message;
+  pending: boolean;
+  editor?: { remove(): void; update(): void };
+};
+function inline(row: ElementNode, b: Binding, api: Actions, recover: Notice) {
+  const bubble = row.previousElementSibling,
+    content = row.parentElement;
+  const state = b.state!,
+    m = b.message!;
+  if (!bubble || !content) throw new Error("消息气泡不可用，请重新打开会话。");
+  const source = bubble.querySelector("[data-message-text]") ?? bubble;
+  const style = window.getComputedStyle(source);
+  const form = el("div", "me-edit"),
+    input = el("textarea"),
+    bar = el("div", "me-bar"),
+    help = el("div", "me-help"),
+    error = el("div", "me-help");
+  form.style.color = style.color;
+  form.style.fontSize = style.fontSize;
+  form.style.fontFamily = style.fontFamily;
+  input.rows = 1;
+  input.value = m.text;
+  input.setAttribute("aria-label", "编辑消息");
+  const only = !state.native && state.preferences.fallback === "composer_only";
+  const save = button(only ? "回写到输入框" : "保存并重发", "me-primary"),
+    cancel = button("取消");
+  save.style.backgroundColor = style.color;
+  save.style.color = window.getComputedStyle(bubble).backgroundColor;
+  const select = el("select");
+  if (state.both) {
+    select.setAttribute("aria-label", "回退范围");
+    for (const [value, label] of [
+      ["conversation", "仅回退对话"],
+      ["both", "同时回退对话和文件"],
+    ]) {
+      if (!state.conversation && value === "conversation") continue;
+      const o = el("option", "", label);
+      o.value = value;
+      select.append(o);
+    }
+    select.value = state.conversation ? state.preferences.mode : "both";
+    bar.append(select);
+  }
+  const hints = state.native
+    ? ["将回退此消息及后续对话"]
+    : [only ? "仅回写到当前输入框，不发送" : "将从此处分叉到新标签页"];
+  if (m.hasImages) hints.push("仅处理文字，请重新添加图片");
+  help.textContent = hints.join(" · ");
+  error.setAttribute("role", "alert");
+  bar.append(cancel, save);
+  form.append(input, help, error, bar);
+  bubble.setAttribute("data-me-bubble", "");
+  content.setAttribute("data-me-content", "");
+  bubble.append(form);
+  function resize() {
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + 4 + "px";
+  }
+  function remove() {
+    form.remove();
+    bubble!.removeAttribute("data-me-bubble");
+    content!.removeAttribute("data-me-content");
+    b.editor = undefined;
+  }
+  function update() {
+    const busy = !b.state || b.state.busy;
+    save.disabled = b.pending || busy || !input.value.trim();
+    save.title = busy ? busyHint : "Ctrl / ⌘ + Enter";
+    cancel.disabled = input.disabled = select.disabled = b.pending;
+  }
+  async function submit() {
+    if (save.disabled) return;
+    b.pending = true;
+    update();
+    try {
+      const mode: Preferences["mode"] =
+        select.value === "both" ? "both" : "conversation";
+      await api.run(state, m, { text: input.value, mode });
+      remove();
+    } catch (e) {
+      if (form.isConnected) error.textContent = explain(e);
+      else recover(explain(e), input.value);
+    } finally {
+      b.pending = false;
+      update();
+      if (form.isConnected) input.focus();
+    }
+  }
+  input.addEventListener("input", () => {
+    resize();
+    update();
+  });
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.isComposing || b.pending) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      remove();
+    }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void submit();
+    }
+  });
+  cancel.addEventListener("click", remove);
+  save.addEventListener("click", () => void submit());
+  b.editor = { remove, update };
+  update();
+  resize();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+export function installWeb(
+  client: PluginClientContext,
+  api: Actions,
+): { notice: Notice; dispose(): void } {
+  if (Platform.OS !== "web" || typeof document === "undefined")
+    return { notice() {}, dispose() {} };
+  const style = el("style", "", css);
+  document.head.append(style);
+  const notes = new Set<ElementNode>();
+  const notice: Notice = (message, recovery) => {
+    if (disposed) return;
+    const box = el("div", "me-note", message),
+      close = button("关闭");
+    box.setAttribute("role", "alert");
+    if (recovery) {
+      const area = el("textarea");
+      area.value = recovery;
+      area.rows = 5;
+      box.append(area);
+    }
+    close.addEventListener("click", () => {
+      box.remove();
+      notes.delete(box);
+    });
+    box.append(close);
+    notes.add(box);
+    document.body.append(box);
+  };
+  const rows = new Map<ElementNode, Binding>();
+  type Cache = { key: string; state?: EditState; error?: string };
+  const cache = new Map<string, Cache>();
+  let disposed = false,
+    timer: ReturnType<typeof setTimeout> | undefined;
+  function schedule() {
+    if (!disposed && !timer)
+      timer = setTimeout(() => {
+        timer = undefined;
+        scan();
+      }, 32);
+  }
+  function refresh(id: string | null) {
+    if (id) cache.delete(id);
+    else cache.clear();
+    schedule();
+  }
+  function paint(b: Binding, data: Cache) {
+    const s = data.state;
+    const matches = s?.messages.filter((m) =>
+      b.id.messageId
+        ? m.messageId === b.id.messageId
+        : m.itemId === b.id.itemId,
+    );
+    const m = matches?.length === 1 ? matches[0] : undefined;
+    b.state = s;
+    b.message = m;
+    b.editor?.update();
+    const undo = !!m?.canceled;
+    const hint =
+      data.error ||
+      (!s
+        ? "正在读取时间线…"
+        : s.busy
+          ? busyHint
+          : !m
+            ? "无法唯一定位消息，请刷新会话。"
+            : s.native && !m.messageId
+              ? "此消息没有可回退的 ID。"
+              : "");
+    const title = hint || (undo ? "撤回被终止的消息并回写到输入框" : "编辑");
+    const btn = b.node;
+    const label = undo ? "撤回并编辑" : "编辑";
+    if (btn.title !== title || btn.getAttribute("aria-label") !== label) {
+      btn.title = title;
+      btn.setAttribute("aria-label", label);
+      btn.innerHTML = icon(undo);
+    }
+    btn.disabled = !!hint || b.pending;
+  }
+  function bind(row: ElementNode, id: Identity) {
+    const node = button("", "me-action"),
+      b: Binding = { node, id, pending: false };
+    function tint() {
+      const timestamp = row.querySelector(
+        '[data-testid="user-message-timestamp"]',
+      );
+      if (timestamp)
+        node.style.color = window.getComputedStyle(timestamp).color;
+    }
+    tint();
+    node.addEventListener("pointerenter", () => {
+      tint();
+      if (cache.get(id.agentId)?.error) refresh(id.agentId);
+    });
+    node.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (node.disabled || !b.state || !b.message || b.editor) return;
+      const original = b.message;
+      const live = identity(row);
+      if (
+        !live ||
+        live.agentId !== id.agentId ||
+        live.itemId !== id.itemId ||
+        live.messageId !== id.messageId
+      ) {
+        schedule();
+        return;
+      }
+      try {
+        if (!b.message.canceled) {
+          inline(row, b, api, notice);
+          return;
+        }
+        node.disabled = b.pending = true;
+        await api.run(b.state, b.message);
+      } catch (e) {
+        notice(explain(e), !row.isConnected ? original.text : undefined);
+      } finally {
+        if (!b.editor) {
+          b.pending = false;
+          refresh(id.agentId);
+        }
+      }
+    });
+    row.append(node);
+    rows.set(row, b);
+    return b;
+  }
+  function unbind(row: ElementNode, b: Binding) {
+    b.editor?.remove();
+    b.node.remove();
+    rows.delete(row);
+  }
+  function scan() {
+    const groups = new Map<string, { row: ElementNode; id: Identity }[]>();
+    for (const [row, b] of rows)
+      if (!row.isConnected || !b.node.isConnected) unbind(row, b);
+    for (const row of Array.from(document.querySelectorAll(selector))) {
+      const id = identity(row),
+        old = rows.get(row);
+      if (
+        old &&
+        (!id ||
+          old.id.itemId !== id.itemId ||
+          old.id.agentId !== id.agentId ||
+          old.id.messageId !== id.messageId)
+      )
+        unbind(row, old);
+      if (!id) continue;
+      const group = groups.get(id.agentId) ?? [];
+      group.push({ row, id });
+      groups.set(id.agentId, group);
+    }
+    for (const id of cache.keys()) if (!groups.has(id)) cache.delete(id);
+    for (const [agentId, group] of groups) {
+      const ids = Array.from(
+        new Set(group.map(({ id }) => id.messageId || id.itemId)),
+      );
+      const key = JSON.stringify(ids);
+      let data = cache.get(agentId);
+      if (data?.key !== key) {
+        const entry: Cache = { key };
+        cache.set(agentId, entry);
+        data = entry;
+        void client
+          .rpc(getAgentEditState, { agentId, ids })
+          .then(
+            (s) => {
+              entry.state = s;
+            },
+            (e) => {
+              entry.error = explain(e);
+            },
+          )
+          .finally(() => {
+            if (cache.get(agentId) === entry) schedule();
+          });
+      }
+      for (const { row, id } of group) {
+        if (data.state && data.state.serverId !== id.serverId) {
+          const old = rows.get(row);
+          if (old) unbind(row, old);
+          continue;
+        }
+        const b = rows.get(row) ?? bind(row, id);
+        paint(b, data);
+      }
+    }
+  }
+  const observer = new window.MutationObserver(schedule);
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["aria-busy", "data-message-id"],
+  });
+  const sub = client.subscribe(changed, {}, ({ agentId }) => refresh(agentId));
+  void sub.ready.catch(() => refresh(null));
+  const stop = client.paseo.agents.subscribe((update) => {
+    if (update.kind !== "upsert") return;
+    const a = update.agent,
+      entry = cache.get(a.id);
+    if (
+      entry &&
+      (entry.error ||
+        (entry.state &&
+          entry.state.busy !==
+            (a.status === "running" ||
+              a.status === "initializing" ||
+              !!a.activeTurn)))
+    )
+      refresh(a.id);
+  });
+  scan();
+  return {
+    notice,
+    dispose() {
+      disposed = true;
+      observer.disconnect();
+      if (timer) clearTimeout(timer);
+      sub();
+      stop();
+      for (const [row, b] of rows) unbind(row, b);
+      cache.clear();
+      for (const note of notes) note.remove();
+      notes.clear();
+      style.remove();
+    },
+  };
+}

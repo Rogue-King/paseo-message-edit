@@ -1,0 +1,22 @@
+{
+  "id": "message-edit",
+  "name": "Message editing and recall",
+  "description": "Edit and resend a previous message or restore its text to the Paseo composer as a draft.",
+  "translations": {
+    "zh-CN": {
+      "name": "消息编辑与撤回",
+      "description": "内联编辑并重发用户消息，或将已终止轮次的文字撤回到输入框作为草稿。"
+    }
+  },
+  "requirements": {
+    "paseo": ">=0.21.1"
+  },
+  "build": [
+    [
+      "npm",
+      "ci",
+      "--omit=dev",
+      "--ignore-scripts"
+    ]
+  ]
+}

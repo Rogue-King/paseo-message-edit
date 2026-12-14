@@ -1,0 +1,47 @@
+{
+  "name": "paseo-message-edit",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Edit and resend a previous message or restore its text to the Paseo composer as a draft.",
+  "author": "Shiteng Lu (UESTC-Simon)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/UESTC-Simon/paseo-message-edit"
+  },
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "OVERVIEW.*.md",
+    "index.client.ts",
+    "index.client.tsx",
+    "index.server.ts",
+    "index.server.tsx",
+    "client/",
+    "server/",
+    "shared/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.21.1",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "^20.9.0",
+    "@types/react": "~19.2.0",
+    "jsdom": "^26.1.0",
+    "prettier": "^3.10.2",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "vitest": "4.1.12",
+    "zod": "4.6.7"
+  },
+  "dependencies": {
+    "@getpaseo/client": "0.21.1"
+  },
+  "overrides": {
+    "ws@8.20.0": "8.23.2",
+    "zod": "4.6.7"
+  }
+}
