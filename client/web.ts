@@ -40,6 +40,7 @@ interface ElementNode {
     fontFamily: string;
     backgroundColor: string;
     marginRight: string;
+    stroke: string;
   };
   setAttribute(k: string, v: string): void;
   getAttribute(k: string): string | null;
@@ -412,11 +413,17 @@ export function installWeb(
       node = button("", "me-action"),
       b: Binding = { node, id, pending: false };
     function tint() {
-      const timestamp =
-        row.querySelector('[data-testid="user-message-timestamp"]') ??
-        row.querySelector('[aria-label="Copy prompt"] svg') ??
-        row.querySelector('[aria-label="Copy prompt"]');
-      if (timestamp)
+      // beautiful-chat paints its copy glyph with an SVG stroke, not a CSS
+      // color, so read the stroke; fall back to the inherited text color.
+      const glyph = row.querySelector('[aria-label="Copy prompt"] svg');
+      const stroke = glyph
+        ? window.getComputedStyle(glyph).stroke
+        : undefined;
+      const timestamp = row.querySelector(
+        '[data-testid="user-message-timestamp"]',
+      );
+      if (stroke && stroke !== "none") node.style.color = stroke;
+      else if (timestamp)
         node.style.color = window.getComputedStyle(timestamp).color;
     }
     tint();
@@ -472,8 +479,10 @@ export function installWeb(
       rewind.setAttribute("aria-label", "Rewind");
       const tintRewind = () => {
         const glyph = row.querySelector('[aria-label="Copy prompt"] svg');
-        if (glyph)
-          rewind.style.color = window.getComputedStyle(glyph).color;
+        const stroke = glyph
+          ? window.getComputedStyle(glyph).stroke
+          : undefined;
+        if (stroke && stroke !== "none") rewind.style.color = stroke;
       };
       tintRewind();
       rewind.addEventListener("click", async (e) => {
