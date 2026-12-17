@@ -44,6 +44,7 @@ interface ElementNode {
   removeAttribute(k: string): void;
   querySelector(s: string): ElementNode | null;
   closest(s: string): ElementNode | null;
+  matches(s: string): boolean;
   append(...children: ElementNode[]): void;
   remove(): void;
   focus(): void;
@@ -64,6 +65,9 @@ declare const window: {
   };
 };
 const selector = '[data-testid="user-message-trailing-row"]';
+// beautiful-chat replaces the host bubble with its own renderer; its surface
+// carries the agent id and the provider message id instead of host testids.
+const bcSelector = "[data-bcagent][data-history-row-id]";
 const css = `
 .me-action,.me-edit button,.me-note button,.me-edit select{appearance:auto;cursor:pointer;font:inherit;font-size:13px;color:inherit;border:0;border-radius:8px;padding:6px 10px;background:transparent}
 .me-action{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:4px;flex-shrink:0}
@@ -147,6 +151,36 @@ function identity(row: ElementNode): Identity | undefined {
   return fallback;
 }
 
+// beautiful-chat renders user messages with its own surface: data-bcagent
+// plus data-history-row-id (the provider id). Host testids and serverId are
+// absent, so match on the attributes and the renderer's fiber props.
+function bcIdentity(row: ElementNode): Identity | undefined {
+  if (!row.matches(bcSelector)) return;
+  const messageId = row.getAttribute("data-history-row-id") || undefined;
+  if (!messageId) return;
+  const key = Object.keys(row).find((k) => k.startsWith("__reactFiber$"));
+  type Fiber = {
+    return?: Fiber;
+    memoizedProps?: { agentId?: string; item?: { data?: unknown } };
+  };
+  // SAFETY: key was found on this node via Object.keys, so the value is the
+  // React fiber React attached under that __reactFiber$* name.
+  let fiber = key
+    ? ((row as unknown as Record<string, unknown>)[key] as Fiber | undefined)
+    : undefined;
+  for (let n = 0; fiber && n < 120; n++, fiber = fiber.return) {
+    const p = fiber.memoizedProps;
+    if (p?.agentId && p.item?.data) break;
+  }
+  if (!fiber?.memoizedProps?.agentId) return;
+  return {
+    agentId: row.getAttribute("data-bcagent") ?? "",
+    serverId: "",
+    itemId: messageId,
+    messageId,
+  };
+}
+
 type Binding = {
   id: Identity;
   node: ElementNode;
@@ -156,8 +190,9 @@ type Binding = {
   editor?: { remove(): void; update(): void };
 };
 function inline(row: ElementNode, b: Binding, api: Actions, recover: Notice) {
-  const bubble = row.previousElementSibling,
-    content = row.parentElement;
+  const bc = row.matches(bcSelector),
+    bubble = bc ? row : row.previousElementSibling,
+    content = bc ? row : row.parentElement;
   const state = b.state!,
     m = b.message!;
   if (!bubble || !content) throw new Error("Message bubble unavailable; reopen the conversation.");
@@ -400,8 +435,10 @@ export function installWeb(
     const groups = new Map<string, { row: ElementNode; id: Identity }[]>();
     for (const [row, b] of rows)
       if (!row.isConnected || !b.node.isConnected) unbind(row, b);
-    for (const row of Array.from(document.querySelectorAll(selector))) {
-      const id = identity(row),
+    for (const row of Array.from(
+      document.querySelectorAll(selector + "," + bcSelector),
+    )) {
+      const id = identity(row) ?? bcIdentity(row),
         old = rows.get(row);
       if (
         old &&
@@ -442,7 +479,7 @@ export function installWeb(
           });
       }
       for (const { row, id } of group) {
-        if (data.state && data.state.serverId !== id.serverId) {
+        if (data.state && id.serverId && data.state.serverId !== id.serverId) {
           const old = rows.get(row);
           if (old) unbind(row, old);
           continue;

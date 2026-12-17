@@ -24,6 +24,16 @@ function mount(n) {
   document.body.append(wrapper);
   return wrapper;
 }
+function mountBc(n) {
+  const el = document.createElement("div");
+  el.setAttribute("data-bcagent", "a");
+  el.setAttribute("data-history-row-id", "m" + n);
+  el.__reactFiber$test = {
+    memoizedProps: { agentId: "a", item: { data: { text: "duplicate" } } },
+  };
+  document.body.append(el);
+  return el;
+}
 let dispose;
 async function setup(
   patch = {},
@@ -51,6 +61,7 @@ async function setup(
   };
   const one = mount(1),
     two = mount(2),
+    bc = mountBc(2),
     setPrompt = vi.fn(),
     focus = vi.fn(),
     stop = vi.fn(),
@@ -81,6 +92,7 @@ async function setup(
     api,
     one,
     two,
+    bc,
     edit: one.querySelector(".me-action"),
     undo: two.querySelector(".me-action"),
     setPrompt,
@@ -104,6 +116,14 @@ const key = (node, key, options = {}) =>
   node.dispatchEvent(
     new KeyboardEvent("keydown", { key, bubbles: true, ...options }),
   );
+it("binds beautiful-chat user surfaces", async () => {
+  const { bc } = await setup();
+  const btn = bc.querySelector(".me-action");
+  expect(btn).toBeTruthy();
+  expect(btn.getAttribute("aria-label")).toBe("Restore and edit");
+  expect(btn.disabled).toBe(false);
+});
+
 it("same text with different IDs injects into the original row, keeps native actions, Esc restores the bubble, unmount cleans up", async () => {
   const { one, two, edit, undo, sub, stop } = await setup();
   expect(edit.title).toBe("Edit");
