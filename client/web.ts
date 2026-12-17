@@ -75,6 +75,9 @@ const css = `
 .me-action,.me-edit button,.me-note button,.me-edit select{appearance:auto;cursor:pointer;font:inherit;font-size:13px;color:inherit;border:0;border-radius:8px;padding:6px 10px;background:transparent}
 .me-action{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:4px;flex-shrink:0}
 .me-action svg{width:13px;height:13px}
+/* beautiful-chat's footer spaces children by 8px; cancel it between our two
+   buttons so they sit as tightly as they do on native rows. */
+.me-rewind{margin-right:-8px}
 .me-action:hover,.me-edit button:hover,.me-note button:hover,.me-edit select{background-color:color-mix(in srgb,currentColor 10%,transparent)}
 .me-action:disabled,.me-edit button:disabled{cursor:not-allowed;opacity:.5}
 [data-me-content]{width:min(100%,720px)!important;min-width:0}
