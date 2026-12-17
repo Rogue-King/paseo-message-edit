@@ -31,6 +31,10 @@ function mountBc(n) {
   el.__reactFiber$test = {
     memoizedProps: { agentId: "a", item: { data: { text: "duplicate" } } },
   };
+  // beautiful-chat's footer carries a copy control; the plugin anchors to it.
+  const copy = document.createElement("button");
+  copy.setAttribute("aria-label", "Copy prompt");
+  el.append(copy);
   document.body.append(el);
   return el;
 }
@@ -75,7 +79,7 @@ async function setup(
   const client = {
     rpc,
     composers,
-    subscribe: (_, input, onEvent) => {
+    subscribe: (_, _input, onEvent) => {
       push = onEvent;
       return sub;
     },
@@ -125,6 +129,12 @@ it("binds beautiful-chat user surfaces", async () => {
   const rewind = bc.querySelector(".me-rewind");
   expect(rewind).toBeTruthy();
   expect(rewind.getAttribute("aria-label")).toBe("Rewind");
+  // Footer order: rewind, pencil, then beautiful-chat's copy control.
+  const kids = [...btn.parentElement.children];
+  expect(kids.indexOf(rewind)).toBeLessThan(kids.indexOf(btn));
+  expect(
+    kids.indexOf(btn),
+  ).toBeLessThan(kids.indexOf(bc.querySelector('[aria-label="Copy prompt"]')));
 });
 
 it("same text with different IDs injects into the original row, keeps native actions, Esc restores the bubble, unmount cleans up", async () => {

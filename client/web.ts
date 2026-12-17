@@ -453,6 +453,10 @@ export function installWeb(
     // beautiful-chat keeps its copy control beside the timestamp; put the
     // pencil on that line instead of at the end of the surface.
     const copy = row.querySelector('[aria-label="Copy prompt"]');
+    // The pencil goes in first: the rewind is placed relative to it, and
+    // insertBefore throws when the reference node is not yet a child.
+    if (copy?.parentElement) copy.parentElement.insertBefore(node, copy);
+    else row.append(node);
     if (bc) {
       // The host's trailing row (with its Rewind button) is gone under
       // beautiful-chat, so restore a rewind control of our own.
@@ -487,8 +491,6 @@ export function installWeb(
       else row.append(rewind);
       b.rewind = rewind;
     }
-    if (copy?.parentElement) copy.parentElement.insertBefore(node, copy);
-    else row.append(node);
     rows.set(row, b);
     return b;
   }
