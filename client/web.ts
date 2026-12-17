@@ -39,6 +39,7 @@ interface ElementNode {
     fontSize: string;
     fontFamily: string;
     backgroundColor: string;
+    marginRight: string;
   };
   setAttribute(k: string, v: string): void;
   getAttribute(k: string): string | null;
@@ -464,6 +465,8 @@ export function installWeb(
       // The host's trailing row (with its Rewind button) is gone under
       // beautiful-chat, so restore a rewind control of our own.
       const rewind = button("", "me-action me-rewind");
+      // Inline so it survives any stylesheet ordering or caching quirks.
+      rewind.style.marginRight = "-8px";
       rewind.append(iconEl(true));
       rewind.title = "Rewind";
       rewind.setAttribute("aria-label", "Rewind");
