@@ -8,7 +8,7 @@ vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 function mount(n) {
   const wrapper = document.createElement("div");
   wrapper.innerHTML =
-    '<div data-testid="user-message"><div><div style="background-color: rgb(38,38,38)"><div data-message-text="true">重复</div></div><div data-testid="user-message-trailing-row"><span data-testid="user-message-timestamp">12:00</span><button>Rewind</button><button>Copy</button></div></div></div>';
+    '<div data-testid="user-message"><div><div style="background-color: rgb(38,38,38)"><div data-message-text="true">duplicate</div></div><div data-testid="user-message-trailing-row"><span data-testid="user-message-timestamp">12:00</span><button>Rewind</button><button>Copy</button></div></div></div>';
   const root = wrapper.firstChild;
   root.__reactFiber$test = {
     return: {
@@ -17,7 +17,7 @@ function mount(n) {
         serverId: "s",
         messageId: "m" + n,
         itemId: "c" + n,
-        message: "重复",
+        message: "duplicate",
       },
     },
   };
@@ -27,7 +27,7 @@ function mount(n) {
 let dispose;
 async function setup(
   patch = {},
-  result = { agentId: "a", draft: "重复", policy: "replace" },
+  result = { agentId: "a", draft: "duplicate", policy: "replace" },
 ) {
   vi.useFakeTimers();
   const state = {
@@ -44,7 +44,7 @@ async function setup(
       itemId: "c" + n,
       messageId: "m" + n,
       seq: n,
-      text: "重复",
+      text: "duplicate",
       canceled: n === 2,
     })),
     ...patch,
@@ -60,7 +60,7 @@ async function setup(
   const rpc = vi.fn(async ({ name }) =>
     name === "get-agent-edit-state" ? state : result,
   );
-  const composers = vi.fn(() => [{ prompt: "草稿", setPrompt, focus }]);
+  const composers = vi.fn(() => [{ prompt: "draft", setPrompt, focus }]);
   const client = {
     rpc,
     composers,
@@ -104,14 +104,14 @@ const key = (node, key, options = {}) =>
   node.dispatchEvent(
     new KeyboardEvent("keydown", { key, bubbles: true, ...options }),
   );
-it("同文不同 ID 按原行注入、保留原生操作、Esc 恢复气泡、卸载清理", async () => {
+it("same text with different IDs injects into the original row, keeps native actions, Esc restores the bubble, unmount cleans up", async () => {
   const { one, two, edit, undo, sub, stop } = await setup();
-  expect(edit.title).toBe("编辑");
-  expect(undo.title).toContain("回写到输入框");
+  expect(edit.title).toBe("Edit");
+  expect(undo.title).toContain("Restore");
   expect(one.querySelectorAll("button")).toHaveLength(3);
   edit.click();
   const input = one.querySelector("textarea");
-  expect(input.value).toBe("重复");
+  expect(input.value).toBe("duplicate");
   expect(input.closest("[data-me-bubble]")).toBeTruthy();
   expect(two.querySelector("textarea")).toBeNull();
   key(input, "Escape");
@@ -127,13 +127,13 @@ it("同文不同 ID 按原行注入、保留原生操作、Esc 恢复气泡、�
   expect(one.textContent).toContain("RewindCopy");
 });
 it.each(["ctrlKey", "metaKey"])(
-  "%s + Enter 提交选定范围和多行文字",
+  "%s + Enter submits the selected scope and multi-line text",
   async (mod) => {
     const { one, edit, rpc } = await setup({}, { draft: null, agentId: "a" });
     edit.click();
     one.querySelector("select").value = "both";
     const input = one.querySelector("textarea");
-    input.value = "修改\n内容";
+    input.value = "edited\ncontent";
     input.dispatchEvent(new Event("input"));
     key(input, "Enter", { [mod]: true });
     await vi.advanceTimersByTimeAsync(10);
@@ -147,7 +147,7 @@ it.each(["ctrlKey", "metaKey"])(
     expect(one.querySelector("textarea")).toBeNull();
   },
 );
-it("已终止消息不展开编辑器，直接回写并聚焦末尾", async () => {
+it("canceled message does not expand the editor; writes back directly and focuses the end", async () => {
   const { undo, setPrompt, focus, rpc } = await setup();
   undo.click();
   await vi.advanceTimersByTimeAsync(60);
@@ -156,25 +156,25 @@ it("已终止消息不展开编辑器，直接回写并聚焦末尾", async () =
     messageId: "m2",
     action: "restore",
   });
-  expect(setPrompt).toHaveBeenCalledWith("重复");
-  expect(focus).toHaveBeenCalledWith({ selection: { start: 2, end: 2 } });
+  expect(setPrompt).toHaveBeenCalledWith("duplicate");
+  expect(focus).toHaveBeenCalledWith({ selection: { start: 9, end: 9 } });
 });
-it("AGY 显示分叉提示，撤回后等待新标签再追加草稿", async () => {
+it("AGY shows the fork hint; after restore waits for the new tab then appends the draft", async () => {
   const { one, edit, undo, composers, setPrompt, focus } = await setup(
     { native: false, both: false },
-    { agentId: "b", draft: "重复", policy: "append" },
+    { agentId: "b", draft: "duplicate", policy: "append" },
   );
   edit.click();
-  expect(one.textContent).toContain("将从此处分叉到新标签页");
+  expect(one.textContent).toContain("Forks to a new tab from here");
   key(one.querySelector("textarea"), "Escape");
   composers.mockReturnValueOnce([]);
   undo.click();
   await vi.advanceTimersByTimeAsync(180);
   expect(composers).toHaveBeenLastCalledWith({ agentId: "b" });
-  expect(setPrompt).toHaveBeenCalledWith("草稿\n重复");
-  expect(focus).toHaveBeenCalledWith({ selection: { start: 5, end: 5 } });
+  expect(setPrompt).toHaveBeenCalledWith("draft\nduplicate");
+  expect(focus).toHaveBeenCalledWith({ selection: { start: 15, end: 15 } });
 });
-it("AGY 保存后聚焦新会话，不写入草稿", async () => {
+it("AGY focuses the new session after save without writing the draft", async () => {
   const { edit, one, focus, setPrompt } = await setup(
     { native: false, both: false },
     { agentId: "b", draft: null },
@@ -185,16 +185,16 @@ it("AGY 保存后聚焦新会话，不写入草稿", async () => {
   expect(focus).toHaveBeenCalled();
   expect(setPrompt).not.toHaveBeenCalled();
 });
-it("回退失败保留编辑文字，状态订阅刷新禁用与撤回按钮", async () => {
+it("rewind failure keeps the edited text; status subscription refreshes disabled and restore button", async () => {
   const { one, edit, rpc, state, push } = await setup();
   edit.click();
   const field = one.querySelector("textarea");
-  field.value = "保留";
-  rpc.mockRejectedValueOnce(new Error("无法回退"));
+  field.value = "kept";
+  rpc.mockRejectedValueOnce(new Error("Cannot rewind"));
   one.querySelector(".me-primary").click();
   await vi.advanceTimersByTimeAsync(50);
-  expect(one.textContent).toContain("无法回退");
-  expect(field.value).toBe("保留");
+  expect(one.textContent).toContain("Cannot rewind");
+  expect(field.value).toBe("kept");
   key(field, "Escape");
   state.busy = true;
   push({ agentId: "a" });
@@ -204,9 +204,9 @@ it("回退失败保留编辑文字，状态订阅刷新禁用与撤回按钮", a
   state.messages[0].canceled = true;
   push({ agentId: "a" });
   await vi.advanceTimersByTimeAsync(100);
-  expect(edit.getAttribute("aria-label")).toBe("撤回并编辑");
+  expect(edit.getAttribute("aria-label")).toBe("Restore and edit");
 });
-it("Command Center 撤回最后一条", async () => {
+it("Command Center restores the last message", async () => {
   const { api, rpc } = await setup();
   await api.latest("a");
   expect(rpc.mock.calls.at(-1)[1]).toMatchObject({
@@ -214,14 +214,14 @@ it("Command Center 撤回最后一条", async () => {
     itemId: "c2",
   });
 });
-it("虚拟列表在扫描前复用行时不会误撤回，行标识与提供方 ID 可不同", async () => {
+it("virtualized list reused rows do not mis-restore before scanning; row id may differ from provider id", async () => {
   const { two, undo, rpc } = await setup();
   two.setAttribute("data-message-id", "c1");
   undo.click();
   expect(rpc).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(150);
   const edit = two.querySelector(".me-action");
-  expect(edit.title).toBe("编辑");
+  expect(edit.title).toBe("Edit");
   edit.click();
   two.querySelector(".me-primary").click();
   await vi.advanceTimersByTimeAsync(20);
@@ -230,13 +230,13 @@ it("虚拟列表在扫描前复用行时不会误撤回，行标识与提供方 
     messageId: "m1",
   });
 });
-it("新标签页查找超时后保留文本供恢复", async () => {
+it("keeps text for recovery after new-tab lookup times out", async () => {
   const { state } = await setup();
   const notice = vi.fn();
   const api = actions(
     {
       composers: () => [],
-      rpc: async () => ({ agentId: "b", draft: "未发送", policy: "replace" }),
+      rpc: async () => ({ agentId: "b", draft: "unsent", policy: "replace" }),
     },
     notice,
   );
@@ -244,12 +244,12 @@ it("新标签页查找超时后保留文本供恢复", async () => {
   await vi.advanceTimersByTimeAsync(5200);
   await pending;
   expect(notice).toHaveBeenCalledWith(
-    expect.stringContaining("复制"),
-    "未发送",
+    expect.stringContaining("copy"),
+    "unsent",
   );
   api.dispose();
 });
-it("原生端降级", () => {
+it("native fallback", () => {
   Platform.OS = "ios";
   const web = installWeb({}, {});
   web.dispose();

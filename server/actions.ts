@@ -15,7 +15,7 @@ const busy = (a: PaseoAgent) =>
   a.status === "running" || a.status === "initializing" || !!a.activeTurn;
 export async function snapshot(client: LocalClient, agentId: string) {
   const result = await client.fetchAgent(agentId);
-  if (!result) throw new Error("找不到此 Agent，请重新打开会话。");
+  if (!result) throw new Error("Agent not found; reopen the conversation.");
   return result.agent;
 }
 export async function readState(
@@ -61,12 +61,12 @@ async function fork(
   epoch: string,
   seq: number,
 ) {
-  if (!agent.workspaceId) throw new Error("找不到原工作区，无法分叉。");
+  if (!agent.workspaceId) throw new Error("Original workspace not found; cannot fork.");
   const inherited = agent.metadata?.[contextKey];
   let context = typeof inherited === "string" ? inherited : "";
   if (rows.some((row) => row.user && row.start < seq)) {
     const end = boundary(rows, seq);
-    if (end === undefined) throw new Error("无法确定消息之前的分叉位置。");
+    if (end === undefined) throw new Error("Cannot determine the fork point before the message.");
     const result = await client.buildAgentForkContext(agent.id, {
       boundaryCursor: { epoch, seq: end },
     });
@@ -76,11 +76,11 @@ async function fork(
       !result.attachment.text ||
       result.boundaryCursor?.seq !== end
     )
-      throw new Error("获取分叉上下文失败，未创建新对话。");
+      throw new Error("Fork context failed; no new conversation was created.");
     context = [context, result.attachment.text].filter(Boolean).join("\n\n");
   }
   if (context && !agent.capabilities?.supportsAppendSystemPrompt)
-    throw new Error("此提供方不支持注入历史，请在设置中选择仅回写。");
+    throw new Error("This provider cannot inject history; choose write-back in settings.");
   const created = await client.createAgent({
     workspaceId: agent.workspaceId,
     config: {
@@ -109,7 +109,7 @@ export class Editor {
     input: Input,
   ): Promise<RpcOutput<typeof applyEdit>> {
     const { agentId, action, mode } = input;
-    if (this.locks.has(agentId)) throw new Error("此会话正在编辑，请稍候。");
+    if (this.locks.has(agentId)) throw new Error("This conversation is being edited; wait.");
     this.locks.add(agentId);
     try {
       const { state, agent, rows } = await readState(
@@ -128,11 +128,11 @@ export class Editor {
           m.messageId === input.messageId,
       );
       if (!target || state.epoch !== input.epoch || state.tail !== input.tail)
-        throw new Error("时间线已变化，请重新打开消息以免误撤回。");
+        throw new Error("Timeline changed; reopen the message to avoid a wrong rewind.");
       const text = action === "restore" ? target.text : input.text;
-      if (!text?.trim()) throw new Error("消息不能为空。");
+      if (!text?.trim()) throw new Error("Message cannot be empty.");
       if (action === "resend" && target.canceled)
-        throw new Error("此轮已终止，请使用撤回并编辑。");
+        throw new Error("This turn was canceled; use restore and edit.");
       let id = agentId;
       let warning: string | undefined;
       const result = {
@@ -145,7 +145,7 @@ export class Editor {
           state.messages.filter((m) => m.messageId === target.messageId)
             .length !== 1
         )
-          throw new Error("无法唯一定位此消息，不能安全回退。");
+          throw new Error("Cannot locate this message uniquely; cannot rewind safely.");
         const scope =
           state.both &&
           (!state.conversation || (mode ?? preferences.mode) === "both")
@@ -155,12 +155,12 @@ export class Editor {
         try {
           await client.rewindAgent(agentId, target.messageId, scope);
         } catch {
-          throw new Error("无法回退此消息，请检查提供方支持和当前会话状态。");
+          throw new Error("Cannot rewind this message; check provider support and conversation state.");
         }
         try {
           this.store.retire(agentId, target.seq);
         } catch {
-          warning = "已回退，但未能更新本地终止记录。";
+          warning = "Rewound, but the local cancellation record was not updated.";
         }
       } else if (preferences.fallback === "composer_only") {
         return { ...result, agentId, draft: text };
@@ -175,7 +175,7 @@ export class Editor {
           return { ...result, agentId: id, draft: null, warning };
         } catch {
           warning =
-            "已回退或分叉，但无法确认发送结果。已恢复草稿，请检查对话后再发送。";
+            "Rewound or forked, but the send result is unconfirmed. Draft restored; review the conversation before sending.";
         }
       }
       return { ...result, agentId: id, draft: text, warning };

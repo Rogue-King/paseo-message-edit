@@ -36,7 +36,7 @@ export class CanceledStore {
       this.rows = z.array(schema).parse(JSON.parse(readFileSync(file, "utf8")));
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        console.warn("终止记录不可读，将从时间线重新识别。");
+        console.warn("Cancellation record unreadable; re-detecting from the timeline.");
     }
   }
   forAgent(agentId: string) {

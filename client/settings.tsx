@@ -79,35 +79,35 @@ export function Settings({ theme, layout }: PluginSurfaceProps) {
     >
       {group(
         "mode",
-        "默认回退范围",
+        "Default rewind scope",
         [
-          ["conversation", "仅回退对话"],
-          ["both", "同时回退对话和文件"],
+          ["conversation", "Conversation only"],
+          ["both", "Conversation and files"],
         ],
-        "会移除所选消息及后续对话。回退文件还会撤销相应文件变更，仅在提供方支持时生效。",
+        "Removes the selected message and everything after it. Rewinding files also undoes their changes, when the provider supports it.",
       )}
       {group(
         "fallback",
-        "不支持回退的提供方",
+        "Providers without rewind",
         [
-          ["fork", "分叉到新标签页"],
-          ["composer_only", "仅回写到当前输入框"],
+          ["fork", "Fork to a new tab"],
+          ["composer_only", "Write back to composer only"],
         ],
-        "分叉保留原对话。仅回写时不会发送消息。",
+        "Forking keeps the original conversation. Write-back does not send a message.",
       )}
       {group(
         "draft",
-        "输入框已有草稿时",
+        "When the composer already has a draft",
         [
-          ["replace", "直接替换"],
-          ["append", "追加到末尾"],
+          ["replace", "Replace it"],
+          ["append", "Append to the end"],
         ],
-        "撤回后请检查草稿再发送。图片和附件需重新添加。",
+        "Review the draft after restoring before sending. Images and attachments must be re-added.",
       )}
       {state.status !== "ready" || state.saveError ? (
         <Text style={{ color: c.foreground }}>
           {state.status === "loading"
-            ? "正在加载…"
+            ? "Loading…"
             : state.status === "ready"
               ? state.saveError
               : state.error}
@@ -115,7 +115,7 @@ export function Settings({ theme, layout }: PluginSurfaceProps) {
       ) : null}
       <Pressable disabled={state.saving} onPress={() => void state.reset()}>
         <Text style={{ fontSize: size, color: c.foregroundMuted }}>
-          恢复默认设置
+          Restore default settings
         </Text>
       </Pressable>
     </ScrollView>

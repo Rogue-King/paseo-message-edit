@@ -22,18 +22,18 @@ const entry = (seq, type, data = {}, turnId = "t" + Math.ceil(seq / 2)) => ({
 });
 const user = (n) =>
   entry(n, "user_message", {
-    text: "同一段文字",
+    text: "same text",
     clientMessageId: "c" + n,
     messageId: "m" + n,
   });
-const answer = (n) => entry(n, "assistant_message", { text: "答复" });
+const answer = (n) => entry(n, "assistant_message", { text: "answer" });
 const historyRows = [user(1), answer(2), user(3), answer(4)];
 const mark = {
   agentId: "a",
   itemId: "c3",
   seq: 3,
   messageId: "m3",
-  text: "同一段文字",
+  text: "same text",
   turnId: "t2",
   canceledAt: "2026-12-13",
 };
@@ -47,8 +47,8 @@ afterEach(() => {
   for (const dir of paths.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
-describe("终止记录", () => {
-  it("精确匹配 turnId，尾部已进入新轮次时往前找", async () => {
+describe("cancellation records", () => {
+  it("matches turnId exactly and searches backwards when the tail moved to a new turn", async () => {
     const refetch = vi
       .fn()
       .mockResolvedValueOnce({ entries: [user(3)] })
@@ -68,7 +68,7 @@ describe("终止记录", () => {
       itemId: "c3",
     });
   });
-  it("原子落盘、去重、限制 UTF-8 字节、按会话清理并重新读取", () => {
+  it("atomic write, dedupe, UTF-8 byte limit, per-session cleanup and re-read", () => {
     const file = temp(),
       store = new CanceledStore(file, 360);
     for (let n = 0; n < 12; n++) store.add({ ...mark, itemId: "m" + n });
@@ -84,7 +84,7 @@ describe("终止记录", () => {
     store.retire("a", 3);
     expect(new CanceledStore(file).forAgent("a")).toHaveLength(0);
   });
-  it("区分相同文字、取消工具、终止错误、空闲无回复和运行中", () => {
+  it("distinguishes same text, cancelled tool, termination error, idle without reply and running", () => {
     const read = (rows, idle = true, marks = []) =>
       identify(rows.map(compact), marks, idle).map((m) => m.canceled);
     expect(read(historyRows, true, [mark])).toEqual([false, true]);
@@ -102,7 +102,7 @@ describe("终止记录", () => {
         false,
       ]);
   });
-  it("按投影页向前查找，更早的提问不会被当作首条", async () => {
+  it("searches backwards by projection page; earlier questions are not treated as first", async () => {
     const fetchAgentTimeline = vi
       .fn()
       .mockResolvedValueOnce({
@@ -166,8 +166,8 @@ function setup(native = true) {
     });
   return { run, agent, store, client, send, ref, notify };
 }
-describe("回退与分叉", () => {
-  it("Codex 先回退再重发，不支持 both 时用 conversation", async () => {
+describe("rewind and fork", () => {
+  it("Codex rewinds then resends; uses conversation when both is unsupported", async () => {
     const { run, client, send, ref } = setup();
     expect((await run({ mode: "both" })).draft).toBeNull();
     expect(client.rewindAgent).toHaveBeenCalledWith("a", "m3", "conversation");
@@ -177,7 +177,7 @@ describe("回退与分叉", () => {
     expect(ref).toHaveBeenCalledWith("a");
     expect(send.mock.calls[0][0]).toBe("edited");
   });
-  it("支持 both 时按设置撤回取消轮次并清理标记，不重发", async () => {
+  it("with both supported, rewinds the canceled turn per settings and clears the marker without resending", async () => {
     const { run, agent, store, client, send } = setup();
     agent.capabilities.supportsRewindBoth = true;
     store.add(mark);
@@ -194,24 +194,24 @@ describe("回退与分叉", () => {
     expect(send).not.toHaveBeenCalled();
     expect(store.forAgent("a")).toEqual([]);
   });
-  it.each(["running", "initializing"])("阻止 %s 的回退", async (status) => {
+  it.each(["running", "initializing"])("blocks rewind while %s", async (status) => {
     const { run, agent, client } = setup();
     agent.status = status;
-    await expect(run()).rejects.toThrow("正在运行");
+    await expect(run()).rejects.toThrow("running");
     expect(client.rewindAgent).not.toHaveBeenCalled();
   });
-  it("防重复提交、陈旧时间线、回退失败，发送失败返回可恢复草稿", async () => {
+  it("prevents duplicate submit, stale timeline, rewind failure; send failure returns a recoverable draft", async () => {
     const { run, client, send } = setup();
     const first = run({ epoch: "old" });
-    await expect(run()).rejects.toThrow("正在编辑");
-    await expect(first).rejects.toThrow("时间线");
+    await expect(run()).rejects.toThrow("being edited");
+    await expect(first).rejects.toThrow("Timeline");
     client.rewindAgent.mockRejectedValueOnce(new Error("bad id"));
-    await expect(run()).rejects.toThrow("无法回退");
+    await expect(run()).rejects.toThrow("rewind");
     expect(send).not.toHaveBeenCalled();
     send.mockRejectedValueOnce(new Error("offline"));
     expect((await run()).draft).toBe("edited");
   });
-  it("AGY 使用前一条游标、同工作区及同配置，发送内容只含编辑文本", async () => {
+  it("AGY uses the previous cursor, same workspace and config; sends only the edited text", async () => {
     const { run, client, send, ref } = setup(false);
     expect((await run()).agentId).toBe("b");
     expect(client.buildAgentForkContext).toHaveBeenCalledWith("a", {
@@ -233,7 +233,7 @@ describe("回退与分叉", () => {
     expect(client.rewindAgent).not.toHaveBeenCalled();
   });
   it.each(["restore", "resend"])(
-    "AGY 首条消息 %s 创建空会话",
+    "AGY first message %s creates an empty session",
     async (action) => {
       const { run, client, send } = setup(false);
       const res = await run({ itemId: "c1", seq: 1, messageId: "m1", action });
@@ -243,7 +243,7 @@ describe("回退与分叉", () => {
       expect(send).toHaveBeenCalledTimes(action === "restore" ? 0 : 1);
     },
   );
-  it("AGY 撤回仅分叉，composer_only 仅回写", async () => {
+  it("AGY restore forks only; composer_only writes back only", async () => {
     const { run, client, send } = setup(false);
     expect(await run({ action: "restore" })).toMatchObject({
       draft: mark.text,
@@ -256,14 +256,14 @@ describe("回退与分叉", () => {
     expect(client.createAgent).toHaveBeenCalledTimes(1);
     expect(send).not.toHaveBeenCalled();
   });
-  it("分叉上下文读取失败时不创建或发送", async () => {
+  it("does not create or send when fork context read fails", async () => {
     const { run, client, send } = setup(false);
     client.buildAgentForkContext.mockResolvedValueOnce({ error: "changed" });
-    await expect(run()).rejects.toThrow("上下文");
+    await expect(run()).rejects.toThrow("context");
     expect(client.createAgent).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
-  it("打开会话保留已有系统提示，订阅推送并清理", async () => {
+  it("opening a conversation keeps the existing system prompt; subscription pushes and cleans up", async () => {
     const hooks = {},
       handlers = {},
       push = vi.fn();
@@ -297,7 +297,7 @@ describe("回退与分叉", () => {
       itemId: "c3",
       seq: 3,
       turnId: "t2",
-      text: "同一段文字",
+      text: "same text",
     });
     expect(push).toHaveBeenCalledWith({ agentId: "a" });
     stop();

@@ -74,4 +74,4 @@ export const changed = defineSubscription({
   input: z.object({}),
   event: z.object({ agentId: id.nullable() }),
 });
-export const busyHint = "Agent 正在运行或初始化，请等本轮结束后再操作。";
+export const busyHint = "Agent is running or initializing; wait for the turn to finish.";

@@ -10,7 +10,7 @@ export class Connection {
   private connecting?: Promise<LocalClient>;
   private stopped = false;
   async get() {
-    if (this.stopped) throw new Error("插件已停止");
+    if (this.stopped) throw new Error("Plugin stopped");
     if (this.client?.isConnected) return this.client;
     return (this.connecting ??= this.open().finally(() => {
       this.connecting = undefined;
@@ -18,7 +18,7 @@ export class Connection {
   }
   private async open() {
     await this.client?.close();
-    if (this.stopped) throw new Error("插件已停止");
+    if (this.stopped) throw new Error("Plugin stopped");
     const home = process.env.PASEO_HOME || join(homedir(), ".paseo");
     const { listen } = JSON.parse(
       readFileSync(join(home, "paseo.pid"), "utf8"),
@@ -26,7 +26,7 @@ export class Connection {
     const port = /^(?:127\.0\.0\.1|0\.0\.0\.0|localhost):(\d+)$/.exec(
       listen,
     )?.[1];
-    if (!port) throw new Error("无法定位本机 Paseo 监听端口");
+    if (!port) throw new Error("Cannot locate the local Paseo listening port");
     const client = (this.client = createHostClient("127.0.0.1:" + port, {
       clientId: "message-edit-" + randomUUID(),
       reconnect: { enabled: false },

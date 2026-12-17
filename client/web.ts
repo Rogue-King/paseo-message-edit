@@ -160,7 +160,7 @@ function inline(row: ElementNode, b: Binding, api: Actions, recover: Notice) {
     content = row.parentElement;
   const state = b.state!,
     m = b.message!;
-  if (!bubble || !content) throw new Error("消息气泡不可用，请重新打开会话。");
+  if (!bubble || !content) throw new Error("Message bubble unavailable; reopen the conversation.");
   const source = bubble.querySelector("[data-message-text]") ?? bubble;
   const style = window.getComputedStyle(source);
   const form = el("div", "me-edit"),
@@ -173,18 +173,18 @@ function inline(row: ElementNode, b: Binding, api: Actions, recover: Notice) {
   form.style.fontFamily = style.fontFamily;
   input.rows = 1;
   input.value = m.text;
-  input.setAttribute("aria-label", "编辑消息");
+  input.setAttribute("aria-label", "Edit message");
   const only = !state.native && state.preferences.fallback === "composer_only";
-  const save = button(only ? "回写到输入框" : "保存并重发", "me-primary"),
-    cancel = button("取消");
+  const save = button(only ? "Write to composer" : "Save and resend", "me-primary"),
+    cancel = button("Cancel");
   save.style.backgroundColor = style.color;
   save.style.color = window.getComputedStyle(bubble).backgroundColor;
   const select = el("select");
   if (state.both) {
-    select.setAttribute("aria-label", "回退范围");
+    select.setAttribute("aria-label", "Rewind scope");
     for (const [value, label] of [
-      ["conversation", "仅回退对话"],
-      ["both", "同时回退对话和文件"],
+      ["conversation", "Conversation only"],
+      ["both", "Conversation and files"],
     ]) {
       if (!state.conversation && value === "conversation") continue;
       const o = el("option", "", label);
@@ -195,9 +195,9 @@ function inline(row: ElementNode, b: Binding, api: Actions, recover: Notice) {
     bar.append(select);
   }
   const hints = state.native
-    ? ["将回退此消息及后续对话"]
-    : [only ? "仅回写到当前输入框，不发送" : "将从此处分叉到新标签页"];
-  if (m.hasImages) hints.push("仅处理文字，请重新添加图片");
+    ? ["This message and everything after it will be rewound"]
+    : [only ? "Writes to the composer only; nothing is sent" : "Forks to a new tab from here"];
+  if (m.hasImages) hints.push("Text only; re-add images");
   help.textContent = hints.join(" · ");
   error.setAttribute("role", "alert");
   bar.append(cancel, save);
@@ -276,7 +276,7 @@ export function installWeb(
   const notice: Notice = (message, recovery) => {
     if (disposed) return;
     const box = el("div", "me-note", message),
-      close = button("关闭");
+      close = button("Close");
     box.setAttribute("role", "alert");
     if (recovery) {
       const area = el("textarea");
@@ -324,17 +324,17 @@ export function installWeb(
     const hint =
       data.error ||
       (!s
-        ? "正在读取时间线…"
+        ? "Reading timeline…"
         : s.busy
           ? busyHint
           : !m
-            ? "无法唯一定位消息，请刷新会话。"
+            ? "Cannot locate the message uniquely; refresh the conversation."
             : s.native && !m.messageId
-              ? "此消息没有可回退的 ID。"
+              ? "This message has no rewound ID."
               : "");
-    const title = hint || (undo ? "撤回被终止的消息并回写到输入框" : "编辑");
+    const title = hint || (undo ? "Restore the canceled message to the composer" : "Edit");
     const btn = b.node;
-    const label = undo ? "撤回并编辑" : "编辑";
+    const label = undo ? "Restore and edit" : "Edit";
     if (btn.title !== title || btn.getAttribute("aria-label") !== label) {
       btn.title = title;
       btn.setAttribute("aria-label", label);

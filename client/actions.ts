@@ -35,7 +35,7 @@ export function actions(client: PluginClientContext, notice: Notice) {
       }
       await new Promise<void>((resolve) => setTimeout(resolve, 100));
     }
-    throw new Error("未找到输入框");
+    throw new Error("Composer not found");
   }
   async function run(
     state: EditState,
@@ -44,7 +44,7 @@ export function actions(client: PluginClientContext, notice: Notice) {
   ) {
     const { agentId, epoch, tail } = state;
     if (state.busy) throw new Error(busyHint);
-    if (pending.has(agentId)) throw new Error("正在处理上一项操作。");
+    if (pending.has(agentId)) throw new Error("A previous action is still processing.");
     pending.add(agentId);
     try {
       const result = await client.rpc(applyEdit, {
@@ -66,8 +66,8 @@ export function actions(client: PluginClientContext, notice: Notice) {
           if (!lifetime.signal.aborted)
             notice(
               result.draft === null
-                ? "消息已提交，请在工作区打开新标签页。"
-                : "未能聚焦输入框，请复制保留的消息。",
+                ? "Message submitted; open the new tab in your workspace."
+                : "Could not focus the composer; copy the preserved message.",
               result.draft ?? undefined,
             );
           return;
@@ -84,7 +84,7 @@ export function actions(client: PluginClientContext, notice: Notice) {
       const state = await client.rpc(getAgentEditState, { agentId });
       if (state.busy) throw new Error(busyHint);
       const message = state.messages.at(-1);
-      if (!message?.text.trim()) throw new Error("未找到可以撤回的文字消息。");
+      if (!message?.text.trim()) throw new Error("No restorable text message found.");
       await run(state, message);
     },
     dispose() {
@@ -94,5 +94,5 @@ export function actions(client: PluginClientContext, notice: Notice) {
 }
 export type Actions = ReturnType<typeof actions>;
 export function explain(e: unknown) {
-  return e instanceof Error ? e.message : "操作未完成，请检查连接并重试。";
+  return e instanceof Error ? e.message : "Action did not complete; check the connection and retry.";
 }

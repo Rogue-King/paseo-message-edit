@@ -9,7 +9,7 @@ export default function contribute(client: PluginClientContext) {
     if (Platform.OS === "web") web.notice(message, recovery);
     else
       Alert.alert(
-        "消息编辑与撤回",
+        "Message edit and recall",
         [message, recovery].filter(Boolean).join("\n\n"),
       );
   };
@@ -17,16 +17,16 @@ export default function contribute(client: PluginClientContext) {
   const web = installWeb(client, api);
   const removeSettings = client.addSettingsScreen({
     id: "preferences",
-    title: "消息编辑与撤回",
+    title: "Message edit and recall",
     icon: "Pencil",
     Component: Settings,
   });
   const removeCommand = client.addCommandCenterItem({
     id: "restore-last",
-    title: "撤回并编辑上一条消息",
+    title: "Restore and edit the last message",
     context: "agent",
     icon: "Undo2",
-    keywords: ["编辑", "撤回", "edit", "restore"],
+    keywords: ["edit", "restore", "recall", "undo", "编辑", "撤回"],
     async onSelect({ agent }) {
       try {
         await api.latest(agent.id);

@@ -139,7 +139,7 @@ export async function history(
     previous = false;
   for (;;) {
     if (page.error || page.staleCursor || page.epoch !== epoch)
-      throw new Error("时间线已变化，请重新打开消息。");
+      throw new Error("Timeline changed; reopen the message.");
     const chunk = page.entries.map(compact);
     for (let i = chunk.length - 1; i >= 0; i--) {
       const row = chunk[i];
@@ -171,7 +171,7 @@ export async function history(
       wholeTurns: true,
     });
     if (page.startCursor && page.startCursor.seq >= cursor.seq)
-      throw new Error("无法读取更早的时间线。");
+      throw new Error("Cannot read earlier timeline.");
   }
   return { epoch, tail, rows };
 }

@@ -1,6 +1,6 @@
 {
   "name": "paseo-message-edit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "description": "Edit and resend a previous message or restore its text to the Paseo composer as a draft.",
   "author": "Shiteng Lu (UESTC-Simon)",
