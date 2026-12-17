@@ -3,6 +3,7 @@ import {
   applyEdit,
   changed,
   getAgentEditState,
+  rewindMessage,
   settings,
 } from "./shared/contracts";
 import { CanceledStore } from "./server/store";
@@ -52,6 +53,10 @@ export function register(server: PluginServerContext, store: CanceledStore) {
   server.handle(applyEdit, async (input, { paseo }) =>
     editor.execute(await daemon.get(), paseo, await preferences(), input),
   );
+  server.handle(rewindMessage, async ({ agentId, messageId }) => {
+    await editor.rewind(await daemon.get(), await preferences(), agentId, messageId);
+    return { ok: true as const };
+  });
   const cleanup = [
     prefs.subscribe(() => notify(null)),
     server.addHook("agent.open.before", async ({ request }) => {

@@ -48,6 +48,11 @@ export const getAgentEditState = defineRpc({
   input: z.object({ agentId: id, ids: z.array(id).optional() }),
   output: state,
 });
+export const rewindMessage = defineRpc({
+  name: "rewind-message",
+  input: z.object({ agentId: id, messageId: id }),
+  output: z.object({ ok: z.literal(true) }),
+});
 export const applyEdit = defineRpc({
   name: "apply-edit",
   input: z.object({

@@ -118,10 +118,13 @@ const key = (node, key, options = {}) =>
   );
 it("binds beautiful-chat user surfaces", async () => {
   const { bc } = await setup();
-  const btn = bc.querySelector(".me-action");
+  const btn = bc.querySelector("button.me-action:not(.me-rewind)");
   expect(btn).toBeTruthy();
   expect(btn.getAttribute("aria-label")).toBe("Restore and edit");
   expect(btn.disabled).toBe(false);
+  const rewind = bc.querySelector(".me-rewind");
+  expect(rewind).toBeTruthy();
+  expect(rewind.getAttribute("aria-label")).toBe("Rewind");
 });
 
 it("same text with different IDs injects into the original row, keeps native actions, Esc restores the bubble, unmount cleans up", async () => {

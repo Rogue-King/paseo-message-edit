@@ -4,6 +4,7 @@ import {
   busyHint,
   changed,
   getAgentEditState,
+  rewindMessage,
   type EditState,
   type Message,
   type Preferences,
@@ -56,6 +57,7 @@ declare const document: {
   head: ElementNode;
   body: ElementNode;
   createElement(tag: string): ElementNode;
+  createElementNS(ns: string, tag: string): ElementNode;
   querySelectorAll(s: string): ArrayLike<ElementNode>;
 };
 declare const window: {
@@ -99,6 +101,27 @@ function button(text: string, cls = "") {
   const node = el("button", cls, text);
   node.type = "button";
   return node;
+}
+function iconEl(undo: boolean): ElementNode {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", "15");
+  svg.setAttribute("height", "15");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute(
+    "d",
+    undo
+      ? "M9 14 4 9l5-5M4 9h10a6 6 0 1 1 0 12h-2"
+      : "M16 4l4 4M3 21l5-1L21 7a2.83 2.83 0 0 0-4-4L4 16z",
+  );
+  svg.append(path);
+  return svg;
 }
 function icon(undo: boolean) {
   const path = undo
@@ -190,6 +213,7 @@ type Binding = {
   message?: Message;
   pending: boolean;
   editor?: { remove(): void; update(): void };
+  rewind?: ElementNode;
 };
 function inline(row: ElementNode, b: Binding, api: Actions, recover: Notice) {
   const bc = row.matches(bcSelector),
@@ -380,11 +404,13 @@ export function installWeb(
     btn.disabled = !!hint || b.pending;
   }
   function bind(row: ElementNode, id: Identity) {
-    const node = button("", "me-action"),
+    const bc = row.matches(bcSelector),
+      node = button("", "me-action"),
       b: Binding = { node, id, pending: false };
     function tint() {
       const timestamp =
         row.querySelector('[data-testid="user-message-timestamp"]') ??
+        row.querySelector('[aria-label="Copy prompt"] svg') ??
         row.querySelector('[aria-label="Copy prompt"]');
       if (timestamp)
         node.style.color = window.getComputedStyle(timestamp).color;
@@ -427,6 +453,40 @@ export function installWeb(
     // beautiful-chat keeps its copy control beside the timestamp; put the
     // pencil on that line instead of at the end of the surface.
     const copy = row.querySelector('[aria-label="Copy prompt"]');
+    if (bc) {
+      // The host's trailing row (with its Rewind button) is gone under
+      // beautiful-chat, so restore a rewind control of our own.
+      const rewind = button("", "me-action me-rewind");
+      rewind.append(iconEl(true));
+      rewind.title = "Rewind";
+      rewind.setAttribute("aria-label", "Rewind");
+      const tintRewind = () => {
+        const glyph = row.querySelector('[aria-label="Copy prompt"] svg');
+        if (glyph)
+          rewind.style.color = window.getComputedStyle(glyph).color;
+      };
+      tintRewind();
+      rewind.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (rewind.disabled || b.pending) return;
+        rewind.disabled = b.pending = true;
+        try {
+          await client.rpc(rewindMessage, {
+            agentId: id.agentId,
+            messageId: id.messageId ?? "",
+          });
+          refresh(id.agentId);
+        } catch (err) {
+          notice(explain(err));
+        } finally {
+          b.pending = false;
+        }
+      });
+      if (copy?.parentElement)
+        copy.parentElement.insertBefore(rewind, node);
+      else row.append(rewind);
+      b.rewind = rewind;
+    }
     if (copy?.parentElement) copy.parentElement.insertBefore(node, copy);
     else row.append(node);
     rows.set(row, b);
@@ -435,6 +495,7 @@ export function installWeb(
   function unbind(row: ElementNode, b: Binding) {
     b.editor?.remove();
     b.node.remove();
+    b.rewind?.remove();
     rows.delete(row);
   }
   function scan() {

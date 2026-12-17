@@ -102,6 +102,41 @@ export class Editor {
     private store: CanceledStore,
     private notify: (id: string) => void,
   ) {}
+  async rewind(
+    client: LocalClient,
+    preferences: Preferences,
+    agentId: string,
+    messageId: string,
+  ) {
+    if (this.locks.has(agentId))
+      throw new Error("This conversation is being edited; wait.");
+    this.locks.add(agentId);
+    try {
+      const { state } = await readState(
+        client,
+        this.store,
+        preferences,
+        agentId,
+        [messageId],
+      );
+      if (state.busy) throw new Error(busyHint);
+      const target = state.messages.find((m) => m.messageId === messageId);
+      if (!target)
+        throw new Error("Cannot locate this message; refresh the conversation.");
+      if (!state.native)
+        throw new Error("This provider cannot rewind this message.");
+      const scope =
+        state.both && (!state.conversation || preferences.mode === "both")
+          ? "both"
+          : "conversation";
+      await client.rewindAgent(agentId, messageId, scope);
+      try {
+        this.store.retire(agentId, target.seq);
+      } catch {}
+    } finally {
+      this.locks.delete(agentId);
+    }
+  }
   async execute(
     client: LocalClient,
     paseo: PaseoApi,
