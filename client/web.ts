@@ -40,6 +40,7 @@ interface ElementNode {
     fontFamily: string;
     backgroundColor: string;
     marginRight: string;
+    padding: string;
     stroke: string;
   };
   setAttribute(k: string, v: string): void;
@@ -412,6 +413,9 @@ export function installWeb(
     const bc = row.matches(bcSelector),
       node = button("", "me-action"),
       b: Binding = { node, id, pending: false };
+    // Tighter horizontal padding than the host's 4px so the injected pair
+    // reads as closely packed as the native row's pencil + timestamp.
+    node.style.padding = "4px 2px";
     function tint() {
       // beautiful-chat paints its copy glyph with an SVG stroke, not a CSS
       // color, so read the stroke; fall back to the inherited text color.
@@ -427,6 +431,14 @@ export function installWeb(
         node.style.color = window.getComputedStyle(timestamp).color;
     }
     tint();
+    // The copy glyph's stroke can resolve a frame late under beautiful-chat,
+    // so retry the tint after paint; the hover path alone left it uncolored.
+    let retint = () => {};
+    const retryTint = () => {
+      tint();
+      retint();
+    };
+    requestAnimationFrame(retryTint);
     node.addEventListener("pointerenter", () => {
       tint();
       if (cache.get(id.agentId)?.error) refresh(id.agentId);
@@ -474,6 +486,7 @@ export function installWeb(
       const rewind = button("", "me-action me-rewind");
       // Inline so it survives any stylesheet ordering or caching quirks.
       rewind.style.marginRight = "-8px";
+      rewind.style.padding = "4px 2px";
       rewind.append(iconEl(true));
       rewind.title = "Rewind";
       rewind.setAttribute("aria-label", "Rewind");
@@ -484,6 +497,7 @@ export function installWeb(
           : undefined;
         if (stroke && stroke !== "none") rewind.style.color = stroke;
       };
+      retint = tintRewind;
       tintRewind();
       rewind.addEventListener("click", async (e) => {
         e.stopPropagation();
