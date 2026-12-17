@@ -45,6 +45,7 @@ interface ElementNode {
   querySelector(s: string): ElementNode | null;
   closest(s: string): ElementNode | null;
   matches(s: string): boolean;
+  insertBefore(n: ElementNode, before: ElementNode): void;
   append(...children: ElementNode[]): void;
   remove(): void;
   focus(): void;
@@ -422,7 +423,11 @@ export function installWeb(
         }
       }
     });
-    row.append(node);
+    // beautiful-chat keeps its copy control beside the timestamp; put the
+    // pencil on that line instead of at the end of the surface.
+    const copy = row.querySelector('[aria-label="Copy prompt"]');
+    if (copy?.parentElement) copy.parentElement.insertBefore(node, copy);
+    else row.append(node);
     rows.set(row, b);
     return b;
   }
